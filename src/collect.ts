@@ -31,7 +31,10 @@ export async function collectQuoteSnapshot(args: {
     throw new Error('Duplicate source registry id');
   const sourceFor = (market: 'TWSE' | 'TPEX') => {
     const matches = args.registry.filter(
-      (source) => source.market === market && source.category === 'daily_price',
+      (source) =>
+        source.market === market &&
+        source.category === 'daily_price' &&
+        !source.format,
     );
     if (matches.length !== 1)
       throw new Error(`Expected one ${market} quote source`);

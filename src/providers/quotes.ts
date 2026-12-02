@@ -86,6 +86,53 @@ export const quoteRowsSchema = z
   .array(z.record(z.string(), z.unknown()))
   .min(1);
 
+const twseCsvHeader =
+  '日期,證券代號,證券名稱,成交股數,成交金額,開盤價,最高價,最低價,收盤價,漲跌價差,成交筆數';
+const twseCsvKeys = [
+  'Date',
+  'Code',
+  'Name',
+  'TradeVolume',
+  'TradeValue',
+  'OpeningPrice',
+  'HighestPrice',
+  'LowestPrice',
+  'ClosingPrice',
+  'Change',
+  'Transaction',
+];
+
+export function parseTwseQuoteCsv(text: string) {
+  const [header, ...lines] = text.trimEnd().split(/\r?\n/);
+  if (header !== twseCsvHeader || lines.length === 0)
+    throw new Error('Invalid TWSE quote CSV header or missing data');
+  const codes = new Set<string>();
+  let observedDate: string | undefined;
+  return lines.map((line) => {
+    const fields = [...line.matchAll(/"((?:[^"]|"")*)"(?:,|$)/gy)];
+    const last = fields.at(-1);
+    if (
+      fields.length !== twseCsvKeys.length ||
+      !last ||
+      last.index + last[0].length !== line.length ||
+      line.endsWith(',')
+    )
+      throw new Error('Invalid TWSE quote CSV row');
+    const values = fields.map((field) => field[1].replaceAll('""', '"'));
+    const date = parseDate(values[0]);
+    const code = values[1].trim();
+    symbolSchema.parse(code);
+    if (observedDate && observedDate !== date)
+      throw new Error('Mixed dates in TWSE quotes');
+    if (codes.has(code)) throw new Error(`Duplicate TWSE quote ${code}`);
+    observedDate = date;
+    codes.add(code);
+    return Object.fromEntries(
+      twseCsvKeys.map((key, index) => [key, values[index]]),
+    );
+  });
+}
+
 export function normalizeQuotes(
   market: Market,
   input: unknown,

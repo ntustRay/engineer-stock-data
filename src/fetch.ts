@@ -15,6 +15,23 @@ export async function fetchApprovedJson<T>(
   schema: z.ZodType<T>,
   options: FetchOptions = {},
 ): Promise<T> {
+  return schema.parse(
+    JSON.parse(await fetchApprovedText(source, 'application/json', options)),
+  );
+}
+
+export function fetchApprovedCsv(
+  source: Source,
+  options: FetchOptions = {},
+): Promise<string> {
+  return fetchApprovedText(source, 'text/csv', options);
+}
+
+async function fetchApprovedText(
+  source: Source,
+  accept: 'application/json' | 'text/csv',
+  options: FetchOptions,
+): Promise<string> {
   if (
     !source.redistribution_approved ||
     !source.license_name ||
@@ -30,9 +47,16 @@ export async function fetchApprovedJson<T>(
     tpex: ['www.tpex.org.tw'],
     tdcc: ['openapi.tdcc.com.tw'],
   };
+  const allowedUrl =
+    accept === 'text/csv'
+      ? source.provider === 'twse' &&
+        source.format === 'csv' &&
+        url.href ===
+          'https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data'
+      : !source.format && allowed[source.provider]?.includes(url.hostname);
   if (
     url.protocol !== 'https:' ||
-    !allowed[source.provider]?.includes(url.hostname) ||
+    !allowedUrl ||
     url.username ||
     url.password ||
     url.port
@@ -49,7 +73,7 @@ export async function fetchApprovedJson<T>(
       const response = await fetchImpl(url, {
         signal: AbortSignal.timeout(options.timeoutMs ?? 15000),
         redirect: 'manual',
-        headers: { accept: 'application/json' },
+        headers: { accept },
       });
       if (response.status === 429 || response.status >= 500) {
         if (attempt < retries) {
@@ -59,7 +83,10 @@ export async function fetchApprovedJson<T>(
         throw new Error(`Source HTTP ${response.status}`);
       }
       if (!response.ok) throw new Error(`Source HTTP ${response.status}`);
-      if (!response.headers.get('content-type')?.toLowerCase().includes('json'))
+      const mediaType = response.headers.get('content-type')?.toLowerCase();
+      if (accept === 'text/csv' && mediaType?.split(';')[0].trim() !== accept)
+        throw new Error('Source returned non-CSV content');
+      if (accept === 'application/json' && !mediaType?.includes('json'))
         throw new Error('Source returned non-JSON content');
       if (Number(response.headers.get('content-length') || 0) > maxBytes)
         throw new Error('Source exceeds maximum size');
@@ -83,10 +110,9 @@ export async function fetchApprovedJson<T>(
         joined.set(chunk, offset);
         offset += chunk.byteLength;
       }
-      const text = new TextDecoder('utf-8', { fatal: true })
+      return new TextDecoder('utf-8', { fatal: true })
         .decode(joined)
         .replace(/^\uFEFF/, '');
-      return schema.parse(JSON.parse(text));
     } catch (error) {
       if (
         attempt < retries &&
