@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'bun:test';
 import { z } from 'zod/v4';
-import { fetchApprovedJson } from '../src/fetch.js';
+import { fetchApprovedCsv, fetchApprovedJson } from '../src/fetch.js';
 import type { Source } from '../src/contracts.js';
 const source: Source = {
   id: 'twse.test',
@@ -30,6 +30,35 @@ describe('approved source fetching', () => {
         z.unknown(),
       ),
     ).rejects.toThrow(/allowlist/);
+  });
+  it('accepts CSV only from the approved TWSE catalog URL', async () => {
+    const csv: Source = {
+      ...source,
+      format: 'csv',
+      url: 'https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data',
+    };
+    const csvFetch = async (
+      _input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      expect(new Headers(init?.headers).get('accept')).toBe('text/csv');
+      expect(init?.redirect).toBe('manual');
+      return new Response('fixture', {
+        headers: { 'content-type': 'text/csv; charset=utf-8' },
+      });
+    };
+    expect(await fetchApprovedCsv(csv, { fetchImpl: csvFetch })).toBe(
+      'fixture',
+    );
+    await expect(
+      fetchApprovedCsv({ ...csv, url: 'https://www.twse.com.tw/other' }),
+    ).rejects.toThrow(/allowlist/);
+    await expect(
+      fetchApprovedCsv({ ...csv, redistribution_approved: false }),
+    ).rejects.toThrow(/not approved/);
+    await expect(
+      fetchApprovedCsv(csv, { fetchImpl: async () => new Response('<html>') }),
+    ).rejects.toThrow(/non-CSV/);
   });
   it('retries transient failures and validates response', async () => {
     let calls = 0;

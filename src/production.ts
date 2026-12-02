@@ -1,6 +1,10 @@
 import { z } from 'zod/v4';
 import { inputSchema, type SnapshotInput, type Source } from './contracts.js';
-import { fetchApprovedJson, type FetchOptions } from './fetch.js';
+import {
+  fetchApprovedCsv,
+  fetchApprovedJson,
+  type FetchOptions,
+} from './fetch.js';
 import { reconcileIssuers, retainMissingListings } from './listings.js';
 import { assembleQuoteSnapshot } from './assemble.js';
 import {
@@ -10,6 +14,7 @@ import {
 } from './calendar.js';
 import {
   normalizeQuotes,
+  parseTwseQuoteCsv,
   quoteRowsSchema,
   assertSameTradingDay,
 } from './providers/quotes.js';
@@ -148,6 +153,7 @@ export async function collectProduction(args: {
     ]);
     batches = normalizeBatches(...raw);
   }
+  let twseExceptionSource = 'twse.quote_exceptions';
   if (batches[0].asOfDate !== batches[1].asOfDate) {
     const [earlier, later] = batches.map((batch) => batch.asOfDate).sort();
     if (
@@ -156,9 +162,38 @@ export async function collectProduction(args: {
       isJointTradingDay(calendars, later) &&
       earlier === previousJointTradingDay(calendars, later)
     ) {
-      throw new QuoteReadinessError(
-        `TWSE and TPEx quote dates do not match: ${batches.map((b) => `${b.market}=${b.asOfDate}`).join(', ')}`,
-      );
+      const fallbackSource = registry.get('twse.daily_price_csv');
+      if (
+        fallbackSource &&
+        batches[0].asOfDate === earlier &&
+        (!args.targetDate || args.targetDate === later)
+      ) {
+        const csv = await fetchApprovedCsv(fallbackSource, args.fetchOptions);
+        const listed = normalizeQuotes(
+          'TWSE',
+          parseTwseQuoteCsv(csv),
+          listingDates,
+        );
+        if (listed.asOfDate === later) {
+          batches = [listed, batches[1]];
+          used.delete('twse.daily_price');
+          used.set(fallbackSource.id, fallbackSource);
+          twseExceptionSource = 'twse.quote_exceptions_csv';
+          console.log(
+            JSON.stringify({
+              stage: 'quote-readiness',
+              status: 'fallback',
+              source: fallbackSource.id,
+              asOfDate: later,
+              rows: listed.quotes.length,
+            }),
+          );
+        }
+      }
+      if (batches[0].asOfDate !== batches[1].asOfDate)
+        throw new QuoteReadinessError(
+          `TWSE and TPEx quote dates do not match: ${batches.map((b) => `${b.market}=${b.asOfDate}`).join(', ')}`,
+        );
     }
   }
   const quoteDate = assertSameTradingDay(batches);
@@ -224,7 +259,10 @@ export async function collectProduction(args: {
         securityId: `${batch.market}:${quote.symbol}`,
         asOfDate: targetDate,
         reason: 'no_trade' as const,
-        source: `${batch.market.toLowerCase()}.quote_exceptions`,
+        source:
+          batch.market === 'TWSE'
+            ? twseExceptionSource
+            : 'tpex.quote_exceptions',
       })),
   );
   for (const item of exceptions) {

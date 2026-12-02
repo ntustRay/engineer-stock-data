@@ -5,6 +5,7 @@
 | 資料集 | ID | 官方 API | 授權依據 |
 |---|---|---|---|
 | 上市個股日成交資訊 | `twse.daily_price` | [來源](https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL) | [授權資料集](https://data.gov.tw/dataset/11549) |
+| 上市個股日成交資訊（CSV 備援） | `twse.daily_price_csv` | [來源](https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data) | [授權資料集](https://data.gov.tw/dataset/11549) |
 | 上櫃股票行情 | `tpex.daily_price` | [來源](https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes) | [授權資料集](https://data.gov.tw/dataset/11370) |
 | 上市公司基本資料 | `twse.securities` | [來源](https://openapi.twse.com.tw/v1/opendata/t187ap03_L) | [授權資料集](https://data.gov.tw/dataset/18419) |
 | 上櫃公司基本資料 | `tpex.securities` | [來源](https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O) | [授權資料集](https://data.gov.tw/dataset/25036) |

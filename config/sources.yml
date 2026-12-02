@@ -14,6 +14,22 @@ sources:
   license_verified_at: '2026-10-31'
   last_verified_at: '2026-10-31'
   name: 上市個股日成交資訊
+- id: twse.daily_price_csv
+  provider: twse
+  format: csv
+  url: https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data
+  category: daily_price
+  market: TWSE
+  frequency: trading_day
+  license_name: 政府資料開放授權條款－第1版
+  license_url: https://data.gov.tw/license
+  license_dataset_url: https://data.gov.tw/dataset/11549
+  redistribution_approved: true
+  attribution: 金融監督管理委員會證券期貨局（臺灣證券交易所），2026，上市個股日成交資訊，政府資料開放授權條款－第1版
+  schema_fixture: tests/fixtures/official/twse-quotes-fallback.csv
+  license_verified_at: '2026-12-02'
+  last_verified_at: '2026-12-02'
+  name: 上市個股日成交資訊（CSV 備援）
 - id: tpex.daily_price
   provider: tpex
   url: https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes
@@ -209,6 +225,22 @@ sources:
   license_verified_at: '2026-10-31'
   last_verified_at: '2026-10-31'
   name: 上市個股日成交資訊
+- id: twse.quote_exceptions_csv
+  provider: twse
+  format: csv
+  url: https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data
+  category: market_exceptions
+  market: TWSE
+  frequency: trading_day
+  license_name: 政府資料開放授權條款－第1版
+  license_url: https://data.gov.tw/license
+  license_dataset_url: https://data.gov.tw/dataset/11549
+  redistribution_approved: true
+  attribution: 金融監督管理委員會證券期貨局（臺灣證券交易所），2026，上市個股日成交資訊，政府資料開放授權條款－第1版
+  schema_fixture: tests/fixtures/official/twse-quotes-fallback.csv
+  license_verified_at: '2026-12-02'
+  last_verified_at: '2026-12-02'
+  name: 上市無成交資料（CSV 備援）
 - id: tpex.quote_exceptions
   provider: tpex
   url: https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes

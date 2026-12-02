@@ -254,6 +254,7 @@ export const sourceSchema = z.object({
   id: z.string(),
   name: z.string().min(1).optional(),
   provider: z.string(),
+  format: z.literal('csv').optional(),
   url: z.string().url(),
   category: z.string(),
   market: z.enum(['TWSE', 'TPEX', 'BOTH']),

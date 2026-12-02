@@ -51,6 +51,43 @@ function requests(
     sleep: async () => {},
   };
 }
+const twseCsvUrl =
+  'https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data';
+function collectWithLaggingTwse({
+  targetDate,
+  adjustCsv = (csv) => csv,
+}: {
+  targetDate?: string;
+  adjustCsv?: (csv: string) => string;
+}) {
+  const options = requests((url, body) =>
+    url.endsWith('/tpex_mainboard_daily_close_quotes')
+      ? withDate(body, '1151102')
+      : body,
+  );
+  return collectProduction({
+    registry,
+    calendar,
+    previous: null,
+    targetDate,
+    now: new Date('2026-11-02T12:00:00.000Z'),
+    fetchOptions: {
+      ...options,
+      fetchImpl: async (input) =>
+        String(input) === twseCsvUrl
+          ? new Response(
+              adjustCsv(
+                readFileSync(
+                  'tests/fixtures/official/twse-quotes-fallback.csv',
+                  'utf8',
+                ),
+              ),
+              { headers: { 'content-type': 'text/csv; charset=utf-8' } },
+            )
+          : options.fetchImpl(input),
+    },
+  });
+}
 const exchangeRows = (body: unknown) =>
   z.array(z.record(z.string(), z.string())).parse(body);
 async function collectDay(
@@ -655,6 +692,78 @@ describe('official ingestion with fixed response fixtures', () => {
         ),
       }),
     ).rejects.toThrow('Official quotes are not ready for 2026-11-03');
+  });
+
+  it.each([undefined, '2026-11-02'])(
+    'falls back to the licensed TWSE CSV when OpenAPI lags, target %s',
+    async (targetDate) => {
+      const input = await collectWithLaggingTwse({ targetDate });
+      expect(input?.asOfDate).toBe('2026-11-02');
+      expect(
+        input?.stocks.find((stock) => stock.security.securityId === 'TWSE:1101')
+          ?.daily[0]?.close,
+      ).toBe(28.35);
+      expect(
+        input?.sources.find((source) => source.id === 'twse.daily_price_csv')
+          ?.sourceUrl,
+      ).toBe(twseCsvUrl);
+      expect(
+        input?.sources.some((source) => source.id === 'twse.daily_price'),
+      ).toBe(false);
+      if (!input) throw new Error('Expected snapshot');
+      expect(() =>
+        assertPublicationReady(createSnapshot(input), registry),
+      ).not.toThrow();
+    },
+  );
+  it('records the accepted CSV as the source for a no-trade exception', async () => {
+    const input = await collectWithLaggingTwse({
+      adjustCsv: (csv) => csv.replace('"28.35"', '"--"'),
+    });
+    expect(input?.marketExceptions).toContainEqual({
+      securityId: 'TWSE:1101',
+      asOfDate: '2026-11-02',
+      reason: 'no_trade',
+      source: 'twse.quote_exceptions_csv',
+    });
+    if (!input) throw new Error('Expected snapshot');
+    expect(() =>
+      assertPublicationReady(createSnapshot(input), registry),
+    ).not.toThrow();
+  });
+  it('defers when the TWSE CSV is from the previous trading day', async () => {
+    await expect(
+      collectWithLaggingTwse({
+        adjustCsv: (csv) => csv.replaceAll('1151102', '1151030'),
+      }),
+    ).rejects.toBeInstanceOf(QuoteReadinessError);
+  });
+  it('rejects a truncated TWSE CSV with insufficient stock coverage', async () => {
+    await expect(
+      collectWithLaggingTwse({
+        adjustCsv: (csv) => csv.trim().split(/\r?\n/).slice(0, 2).join('\n'),
+      }),
+    ).rejects.toThrow('Insufficient TWSE daily coverage');
+  });
+  it('rejects a TWSE CSV with mixed dates, duplicates or malformed rows', async () => {
+    for (const [adjustCsv, message] of [
+      [
+        (csv: string) => csv.replace('"1151102","1102"', '"1151030","1102"'),
+        'Mixed dates',
+      ],
+      [
+        (csv: string) => csv.replace('"1151102","1102"', '"1151102","1101"'),
+        'Duplicate TWSE quote',
+      ],
+      [
+        (csv: string) => csv.replace('"1151102","1102"', '"1151102",1102'),
+        'Invalid TWSE quote CSV row',
+      ],
+    ] as const) {
+      await expect(collectWithLaggingTwse({ adjustCsv })).rejects.toThrow(
+        message,
+      );
+    }
   });
   it('re-fetches both markets when their dates temporarily disagree', async () => {
     let listedReads = 0;
