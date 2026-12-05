@@ -1,0 +1,128 @@
+{
+  "schema": "repotrail/workflow-v1",
+  "snapshotId": "442abd6086af953efa97fd4607f0894e9f5377ea3e75e58c0c21ba30287e6a8e",
+  "partial": false,
+  "totals": {
+    "modules": 5,
+    "connections": 8,
+    "annotations": 1
+  },
+  "modules": [
+    {
+      "id": ".github",
+      "label": ".github"
+    },
+    {
+      "id": "config",
+      "label": "config"
+    },
+    {
+      "id": "src",
+      "label": "src"
+    },
+    {
+      "id": "src/providers",
+      "label": "src/providers"
+    },
+    {
+      "id": "tests",
+      "label": "tests"
+    }
+  ],
+  "connections": [
+    {
+      "from": "tests",
+      "to": "src",
+      "kind": "calls",
+      "count": 143,
+      "evidence": {
+        "path": "tests/approval.test.ts",
+        "line": 9
+      }
+    },
+    {
+      "from": "tests",
+      "to": "src",
+      "kind": "imports",
+      "count": 86,
+      "evidence": {
+        "path": "tests/approval.test.ts",
+        "line": 2
+      }
+    },
+    {
+      "from": "src/providers",
+      "to": "src",
+      "kind": "calls",
+      "count": 67,
+      "evidence": {
+        "path": "src/providers/chips.ts",
+        "line": 30
+      }
+    },
+    {
+      "from": "src/providers",
+      "to": "src",
+      "kind": "imports",
+      "count": 48,
+      "evidence": {
+        "path": "src/providers/chips.ts",
+        "line": 2
+      }
+    },
+    {
+      "from": "src",
+      "to": "src/providers",
+      "kind": "imports",
+      "count": 45,
+      "evidence": {
+        "path": "src/assemble.ts",
+        "line": 12
+      }
+    },
+    {
+      "from": "tests",
+      "to": "src/providers",
+      "kind": "calls",
+      "count": 28,
+      "evidence": {
+        "path": "tests/low-frequency.test.ts",
+        "line": 28
+      }
+    },
+    {
+      "from": "tests",
+      "to": "src/providers",
+      "kind": "imports",
+      "count": 20,
+      "evidence": {
+        "path": "tests/low-frequency.test.ts",
+        "line": 2
+      }
+    },
+    {
+      "from": "src",
+      "to": "src/providers",
+      "kind": "calls",
+      "count": 19,
+      "evidence": {
+        "path": "src/assemble.ts",
+        "line": 54
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "from": "src",
+      "to": "src/providers",
+      "label": "組合行情時核對各批資料是否屬於目標交易日",
+      "kind": "validate",
+      "state": "current",
+      "reason": "verified",
+      "evidence": {
+        "path": "src/assemble.ts",
+        "line": 54
+      }
+    }
+  ]
+}

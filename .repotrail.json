@@ -1,0 +1,15 @@
+{
+  "publishWorkflow": true,
+  "annotations": [
+    {
+      "from": "src",
+      "to": "src/providers",
+      "kind": "validate",
+      "label": "組合行情時核對各批資料是否屬於目標交易日",
+      "evidence": {
+        "path": "src/assemble.ts",
+        "fragment": "if (assertSameTradingDay(args.batches) !== targetDate)"
+      }
+    }
+  ]
+}

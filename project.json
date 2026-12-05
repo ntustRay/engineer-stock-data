@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "kind": "data-pipeline",
+  "entrypoints": [
+    {
+      "path": "src/cli.ts",
+      "purpose": "區分 fixture、正式蒐集、快照驗證與發布"
+    },
+    {
+      "path": "src/production.ts",
+      "purpose": "整合交易日與官方資料來源"
+    },
+    {
+      "path": "src/snapshot.ts",
+      "purpose": "將輸入轉成公開快照檔案"
+    },
+    {
+      "path": "src/verify.ts",
+      "purpose": "驗證輸出快照是否符合契約"
+    },
+    {
+      "path": "agents/architecture/README.md",
+      "purpose": "專案架構、主要流程與修改入口"
+    }
+  ],
+  "commands": {
+    "lint": "bun run check",
+    "typecheck": "bun run typecheck",
+    "test": "bun run test",
+    "fixture": "bun run fixture"
+  }
+}
