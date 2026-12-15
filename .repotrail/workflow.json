@@ -1,6 +1,6 @@
 {
   "schema": "repotrail/workflow-v1",
-  "snapshotId": "82e43766c1c96b4502a9a3fe13c11ba14fe2db00f8654cb02bab685bdf3f014d",
+  "snapshotId": "3f1a23449be5a63605ddc5560cb3439bd64a7fa5738da8cd79be9431c4ec32d7",
   "partial": false,
   "totals": {
     "modules": 5,
@@ -34,7 +34,7 @@
       "from": "tests",
       "to": "src",
       "kind": "calls",
-      "count": 160,
+      "count": 165,
       "evidence": {
         "path": "tests/approval.test.ts",
         "line": 9
@@ -64,7 +64,7 @@
       "from": "src",
       "to": "src/providers",
       "kind": "imports",
-      "count": 51,
+      "count": 52,
       "evidence": {
         "path": "src/listings.ts",
         "line": 3
@@ -91,6 +91,16 @@
       }
     },
     {
+      "from": "src",
+      "to": "src/providers",
+      "kind": "calls",
+      "count": 25,
+      "evidence": {
+        "path": "src/collect.ts",
+        "line": 107
+      }
+    },
+    {
       "from": "tests",
       "to": "src/providers",
       "kind": "imports",
@@ -98,16 +108,6 @@
       "evidence": {
         "path": "tests/low-frequency.test.ts",
         "line": 2
-      }
-    },
-    {
-      "from": "src",
-      "to": "src/providers",
-      "kind": "calls",
-      "count": 24,
-      "evidence": {
-        "path": "src/collect.ts",
-        "line": 107
       }
     }
   ],

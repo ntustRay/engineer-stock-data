@@ -54,6 +54,8 @@ function requests(
 }
 const twseCsvUrl =
   'https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data';
+const tpexCsvUrl =
+  'https://www.tpex.org.tw/web/stock/aftertrading/DAILY_CLOSE_quotes/stk_quote_result.php?l=zh-tw&o=data';
 function collectWithLaggingTwse({
   targetDate,
   adjustCsv = (csv) => csv,
@@ -325,6 +327,81 @@ describe('repairing missing trading days', () => {
       expect(previous).toEqual(original);
     }
   });
+});
+describe('quote endpoint timeouts', () => {
+  it.each(['twse', 'tpex'])(
+    'uses the official %s CSV only after exhausting OpenAPI attempts',
+    async (market) => {
+      const twse = market === 'twse';
+      const date = twse ? '2026-11-02' : '2026-12-14';
+      const live = requests((url, body) =>
+        isQuoteUrl(url) ? withDate(body, date) : body,
+      );
+      const fallback = twse ? twseCsvUrl : tpexCsvUrl;
+      let reads = 0,
+        csvReads = 0;
+      const input = await collectProduction({
+        registry,
+        calendar,
+        previous: null,
+        targetDate: date,
+        now: new Date(`${date}T12:00:00Z`),
+        fetchOptions: {
+          ...live,
+          fetchImpl: async (input) => {
+            const url = String(input);
+            if (
+              url.endsWith(
+                twse ? '/STOCK_DAY_ALL' : '/tpex_mainboard_daily_close_quotes',
+              )
+            ) {
+              reads++;
+              throw new DOMException(
+                'The operation timed out.',
+                'TimeoutError',
+              );
+            }
+            if (url === fallback) {
+              csvReads++;
+              const csv = readFileSync(
+                twse
+                  ? 'tests/fixtures/official/twse-quotes-fallback.csv'
+                  : 'tests/fixtures/official/tpex-quotes-history.csv',
+                'utf8',
+              );
+              return new Response(
+                twse
+                  ? csv.replace('"28.35"', '"--"')
+                  : csv.replace('"52.10"', '"---"'),
+                {
+                  headers: {
+                    'content-type': twse ? 'text/csv' : 'application/csv',
+                  },
+                },
+              );
+            }
+            return live.fetchImpl(input);
+          },
+        },
+      });
+      if (!input) throw new Error('Expected fallback snapshot');
+      expect([reads, csvReads]).toEqual([4, 1]);
+      expect(input.asOfDate).toBe(date);
+      expect(
+        input.sources.find((s) => s.id === `${market}.daily_price_csv`)
+          ?.sourceUrl,
+      ).toBe(fallback);
+      expect(input.sources.some((s) => s.id === `${market}.daily_price`)).toBe(
+        false,
+      );
+      expect(
+        input.marketExceptions.some(
+          (e) => e.source === `${market}.quote_exceptions_csv`,
+        ),
+      ).toBe(true);
+      assertPublicationReady(createSnapshot(input), registry);
+    },
+  );
 });
 describe('official ingestion with fixed response fixtures', () => {
   it('keeps absent dividend decision dates unknown instead of blocking every other company', () => {
@@ -1009,31 +1086,53 @@ describe('official ingestion with fixed response fixtures', () => {
     expect([listedReads, otcReads]).toEqual([2, 2]);
     expect(delays).toEqual([30000]);
   });
-  it('stops after bounded retries when quote dates still disagree', async () => {
-    let otcReads = 0;
-    const delays: number[] = [];
-    await expect(
-      collectProduction({
+  it.each(['1151029', '1151030'])(
+    'checks a lagging TPEx OpenAPI against CSV dated %s after bounded retries',
+    async (csvDate) => {
+      let otcReads = 0;
+      let csvReads = 0;
+      const delays: number[] = [];
+      const live = requests((url, body) => {
+        if (!url.endsWith('/tpex_mainboard_daily_close_quotes')) return body;
+        otcReads++;
+        return withDate(body, '1151029');
+      });
+      const result = collectProduction({
         registry,
         calendar,
         previous: null,
         now,
         fetchOptions: {
-          ...requests((url, body) => {
-            if (!url.endsWith('/tpex_mainboard_daily_close_quotes'))
-              return body;
-            otcReads++;
-            return withDate(body, '1151029');
-          }),
+          fetchImpl: async (input) => {
+            if (String(input) !== tpexCsvUrl) return live.fetchImpl(input);
+            csvReads++;
+            return new Response(
+              readFileSync(
+                'tests/fixtures/official/tpex-quotes-history.csv',
+                'utf8',
+              ).replaceAll('1151214', csvDate),
+              { headers: { 'content-type': 'application/csv' } },
+            );
+          },
           sleep: async (ms) => {
             delays.push(ms);
           },
         },
-      }),
-    ).rejects.toBeInstanceOf(QuoteReadinessError);
-    expect(otcReads).toBe(3);
-    expect(delays).toEqual([30000, 30000]);
-  });
+      });
+      if (csvDate === '1151029')
+        await expect(result).rejects.toBeInstanceOf(QuoteReadinessError);
+      else {
+        const input = await result;
+        expect(input?.asOfDate).toBe('2026-10-30');
+        expect(
+          input?.sources.some((s) => s.id === 'tpex.daily_price_csv'),
+        ).toBe(true);
+      }
+      expect(csvReads).toBe(1);
+      expect(otcReads).toBe(3);
+      expect(delays).toEqual([30000, 30000]);
+    },
+  );
   it('keeps future and non-adjacent market mismatches as hard failures', async () => {
     for (const date of ['1151102', '1151027']) {
       const result = collectProduction({
