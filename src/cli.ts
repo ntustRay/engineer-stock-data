@@ -85,19 +85,7 @@ if (mode === 'verify') {
       : process.env.AUTO_PUBLISH_WINDOW,
     targetDate,
     new Date(),
-    previous.input?.asOfDate,
   );
-  if (plan.alreadyPublished) {
-    console.log(
-      JSON.stringify({
-        stage: 'skip',
-        reason: 'session_already_published',
-        targetDate: plan.targetDate,
-        asOfDate: previous.input?.asOfDate,
-      }),
-    );
-    process.exit(0);
-  }
   let input: SnapshotInput | null;
   try {
     input = await collectProduction({
@@ -105,6 +93,13 @@ if (mode === 'verify') {
       calendar,
       previous: previous.input,
       targetDate: plan.targetDate,
+      recovery: plan.recovery,
+      onHistoryError: (date) => {
+        const message = `Missing quotes for ${date}. The next run will retry. See the history log.`;
+        console.warn(`::warning::${message}`);
+        if (process.env.GITHUB_STEP_SUMMARY)
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n**${message}**\n`);
+      },
     });
   } catch (error) {
     if (!plan.deferPending || !(error instanceof QuoteReadinessError))

@@ -7,12 +7,11 @@ export function planPublication(
   automaticWindow: string | undefined,
   explicitDate: string | undefined,
   now: Date,
-  lastPublished: string | undefined,
 ) {
   if (!automaticWindow || explicitDate)
     return {
       targetDate: explicitDate,
-      alreadyPublished: false,
+      recovery: false,
       deferPending: false,
     };
   const window = windowSchema.parse(automaticWindow);
@@ -23,8 +22,7 @@ export function planPublication(
   const date = taipeiDate(new Date(now.getTime() - hoursBack * 60 * 60 * 1000));
   return {
     targetDate: window === 'push' ? undefined : date,
-    alreadyPublished:
-      recovery && lastPublished !== undefined && lastPublished >= date,
+    recovery,
     deferPending: window !== 'final-recovery',
   };
 }

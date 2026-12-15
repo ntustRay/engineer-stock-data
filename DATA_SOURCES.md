@@ -7,6 +7,8 @@
 | 上市個股日成交資訊 | `twse.daily_price` | [來源](https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL) | [授權資料集](https://data.gov.tw/dataset/11549) |
 | 上市個股日成交資訊（CSV 備援） | `twse.daily_price_csv` | [來源](https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data) | [授權資料集](https://data.gov.tw/dataset/11549) |
 | 上櫃股票行情 | `tpex.daily_price` | [來源](https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes) | [授權資料集](https://data.gov.tw/dataset/11370) |
+| 上市個股日成交資訊（歷史日行情） | `twse.daily_price_history` | [來源](https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?type=ALLBUT0999&response=json&date=20261214) | [授權資料集](https://data.gov.tw/dataset/11549) |
+| 上櫃股票行情（歷史日行情） | `tpex.daily_price_history` | [來源](https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?response=data&date=2026/12/14) | [授權資料集](https://data.gov.tw/dataset/11370) |
 | 上市公司基本資料 | `twse.securities` | [來源](https://openapi.twse.com.tw/v1/opendata/t187ap03_L) | [授權資料集](https://data.gov.tw/dataset/18419) |
 | 上櫃公司基本資料 | `tpex.securities` | [來源](https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O) | [授權資料集](https://data.gov.tw/dataset/25036) |
 | 終止上市公司 | `twse.delistings` | [來源](https://openapi.twse.com.tw/v1/company/suspendListingCsvAndHtml) | [授權資料集](https://data.gov.tw/dataset/11543) |
@@ -26,6 +28,7 @@
 - 個股從名錄消失後，保留歷史與最後報價日期，每次發布時重新核對。TWSE 終止上市公告可以晚到。轉板另以新市場名錄的統編、代號、掛牌日及實際行情確認。單純從上櫃名錄消失者，維持最後確認的狀態，等待官方證據。
 - TWSE OpenAPI 只提供最新一份年表，可能在年底前換成隔年資料。2026 年與 [TPEx 115 年表](https://www.tpex.org.tw/storage/eb_data/11411/114007545811-1.pdf)核對，2027 年與 [TPEx 116 年表](https://dsp.tpex.org.tw/storage/eb_data/11511/115008038711-1.pdf)核對；原始 TWSE 年表留在 `tests/fixtures/official/twse-calendar*.json`。來源仍提供的年度逐日核對，已被換下的年度採用原本經雙市場核對的休市日。超出核對範圍或仍在線的年表出現異動即停止發布。
 - 行情無收盤價標記只證明沒有一般交易收盤價，可能仍有零股成交；保留原成交股數並登錄 no_trade 來源證據。不把沒有回傳的股票當成停牌。
+- 2026-12-15 核對補檔來源。上市僅擷取 11549 的個股日成交欄位，核對回應日期與行情表民國日，略過大盤統計、委買賣與本益比，除權息符號 X 不換算漲跌。上櫃使用櫃買中心指定日期的開放資料 CSV，逐列核對日期。僅依可確認的市場、掛牌日與發行公司補入普通股日線。資料來源回傳空值時不推算，成交量以股、成交金額以元計。
 - 行情量為股；上櫃融資券原單位為千股，轉為股。單位依 TPEx 收市資訊格式 S23 核對。月營收與損益表金額原單位為千元，轉為新台幣元。
 - 財報提供年初至當季累計值，放入 cumulative.flowBasis=year_to_date；缺前期與會計編制依據時，單季欄位為 null。EPS 不用累計值相減或冒充 TTM。
 - availableAt 缺原公告時間時維持 null；出表日不當成公告時間。不提供歷史回測。

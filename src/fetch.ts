@@ -1,5 +1,5 @@
 import type { z } from 'zod/v4';
-import type { Source } from './contracts.js';
+import { dateSchema, type Source } from './contracts.js';
 export type FetchOptions = {
   timeoutMs?: number;
   maxBytes?: number;
@@ -27,10 +27,24 @@ export function fetchApprovedCsv(
   return fetchApprovedText(source, 'text/csv', options);
 }
 
+export function fetchDatedQuotes(
+  source: Source,
+  date: string,
+  options: FetchOptions = {},
+): Promise<string> {
+  return fetchApprovedText(
+    source,
+    source.format === 'csv' ? 'text/csv' : 'application/json',
+    options,
+    dateSchema.parse(date),
+  );
+}
+
 async function fetchApprovedText(
   source: Source,
   accept: 'application/json' | 'text/csv',
   options: FetchOptions,
+  quoteDate?: string,
 ): Promise<string> {
   if (
     !source.redistribution_approved ||
@@ -47,13 +61,27 @@ async function fetchApprovedText(
     tpex: ['www.tpex.org.tw'],
     tdcc: ['openapi.tdcc.com.tw'],
   };
-  const allowedUrl =
-    accept === 'text/csv'
-      ? source.provider === 'twse' &&
-        source.format === 'csv' &&
-        url.href ===
-          'https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data'
-      : !source.format && allowed[source.provider]?.includes(url.hostname);
+  const datedTwse =
+    source.id === 'twse.daily_price_history' &&
+    source.provider === 'twse' &&
+    !source.format &&
+    url.href ===
+      'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?type=ALLBUT0999&response=json';
+  const datedTpex =
+    source.id === 'tpex.daily_price_history' &&
+    source.provider === 'tpex' &&
+    source.format === 'csv' &&
+    url.href ===
+      'https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?response=data';
+  const allowedUrl = quoteDate
+    ? source.category === 'historical_price' && (datedTwse || datedTpex)
+    : source.category !== 'historical_price' &&
+      (accept === 'text/csv'
+        ? source.provider === 'twse' &&
+          source.format === 'csv' &&
+          url.href ===
+            'https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data'
+        : !source.format && allowed[source.provider]?.includes(url.hostname));
   if (
     url.protocol !== 'https:' ||
     !allowedUrl ||
@@ -62,6 +90,11 @@ async function fetchApprovedText(
     url.port
   )
     throw new Error('Source URL is outside provider allowlist');
+  if (quoteDate)
+    url.searchParams.set(
+      'date',
+      quoteDate.replaceAll('-', datedTpex ? '/' : ''),
+    );
   const maxBytes = options.maxBytes ?? 20 * 1024 * 1024,
     retries = Math.min(3, Math.max(0, options.retries ?? 3)),
     fetchImpl = options.fetchImpl ?? fetch,
@@ -84,7 +117,12 @@ async function fetchApprovedText(
       }
       if (!response.ok) throw new Error(`Source HTTP ${response.status}`);
       const mediaType = response.headers.get('content-type')?.toLowerCase();
-      if (accept === 'text/csv' && mediaType?.split(';')[0].trim() !== accept)
+      const mime = mediaType?.split(';')[0].trim();
+      if (
+        accept === 'text/csv' &&
+        mime !== accept &&
+        !(datedTpex && mime === 'application/csv')
+      )
         throw new Error('Source returned non-CSV content');
       if (accept === 'application/json' && !mediaType?.includes('json'))
         throw new Error('Source returned non-JSON content');
