@@ -14,6 +14,7 @@ import {
 } from './calendar.js';
 import {
   normalizeQuotes,
+  parseTpexQuoteCsv,
   parseTwseQuoteCsv,
   quoteRowsSchema,
   assertSameTradingDay,
@@ -177,12 +178,50 @@ export async function collectProduction(args: {
       (args.recovery && args.targetDate === args.previous.asOfDate))
   )
     return repairHistory(args.previous, true);
+  // Once a primary quote endpoint times out, use the smaller catalog CSV for
+  // this run's subsequent date checks. A schema or validation failure is fatal.
+  const csvMarkets = new Set<'TWSE' | 'TPEX'>();
+  async function readQuotes(market: 'TWSE' | 'TPEX') {
+    const id = `${market.toLowerCase()}.daily_price`;
+    if (!csvMarkets.has(market)) {
+      try {
+        return await get(id, quoteRowsSchema);
+      } catch (error) {
+        if (!(error instanceof Error) || error.name !== 'TimeoutError')
+          throw error;
+        csvMarkets.add(market);
+        console.warn(
+          JSON.stringify({
+            stage: 'quote-readiness',
+            status: 'timeout',
+            source: id,
+          }),
+        );
+      }
+    }
+    const source = registry.get(`${id}_csv`);
+    if (!source) throw new Error(`Missing ${market} CSV source`);
+    const csv = await fetchApprovedCsv(source, args.fetchOptions);
+    const rows =
+      market === 'TWSE' ? parseTwseQuoteCsv(csv) : parseTpexQuoteCsv(csv);
+    used.delete(id);
+    used.set(source.id, source);
+    console.log(
+      JSON.stringify({
+        stage: 'quote-readiness',
+        status: 'fallback',
+        source: source.id,
+        rows: rows.length,
+      }),
+    );
+    return rows;
+  }
   // Four concurrent requests at most. Quotes are filtered using an independent company master.
   const [twseMaster, tpexMaster, twseRaw, tpexRaw] = await Promise.all([
     get('twse.securities', companyListSchema),
     get('tpex.securities', companyListSchema),
-    get('twse.daily_price', quoteRowsSchema),
-    get('tpex.daily_price', quoteRowsSchema),
+    readQuotes('TWSE'),
+    readQuotes('TPEX'),
   ]);
   const securitiesAt = (date: string) => [
     ...normalizeSecurities('TWSE', twseMaster, date),
@@ -218,13 +257,9 @@ export async function collectProduction(args: {
       }),
     );
     await sleep(30000);
-    const raw = await Promise.all([
-      get('twse.daily_price', quoteRowsSchema),
-      get('tpex.daily_price', quoteRowsSchema),
-    ]);
+    const raw = await Promise.all([readQuotes('TWSE'), readQuotes('TPEX')]);
     batches = normalizeBatches(...raw);
   }
-  let twseExceptionSource = 'twse.quote_exceptions';
   if (batches[0].asOfDate !== batches[1].asOfDate) {
     const [earlier, later] = batches.map((batch) => batch.asOfDate).sort();
     if (
@@ -233,35 +268,21 @@ export async function collectProduction(args: {
       isJointTradingDay(calendars, later) &&
       earlier === previousJointTradingDay(calendars, later)
     ) {
-      const fallbackSource = registry.get('twse.daily_price_csv');
+      const index = batches[0].asOfDate === earlier ? 0 : 1;
+      const market = batches[index].market;
       if (
-        fallbackSource &&
-        batches[0].asOfDate === earlier &&
+        !csvMarkets.has(market) &&
         (!args.targetDate ||
           args.targetDate === later ||
           (args.recovery && args.targetDate < later))
       ) {
-        const csv = await fetchApprovedCsv(fallbackSource, args.fetchOptions);
-        const listed = normalizeQuotes(
-          'TWSE',
-          parseTwseQuoteCsv(csv),
+        csvMarkets.add(market);
+        const fallback = normalizeQuotes(
+          market,
+          await readQuotes(market),
           listingDates,
         );
-        if (listed.asOfDate === later) {
-          batches = [listed, batches[1]];
-          used.delete('twse.daily_price');
-          used.set(fallbackSource.id, fallbackSource);
-          twseExceptionSource = 'twse.quote_exceptions_csv';
-          console.log(
-            JSON.stringify({
-              stage: 'quote-readiness',
-              status: 'fallback',
-              source: fallbackSource.id,
-              asOfDate: later,
-              rows: listed.quotes.length,
-            }),
-          );
-        }
+        if (fallback.asOfDate === later) batches[index] = fallback;
       }
       if (batches[0].asOfDate !== batches[1].asOfDate)
         throw new QuoteReadinessError(
@@ -337,10 +358,7 @@ export async function collectProduction(args: {
         securityId: `${batch.market}:${quote.symbol}`,
         asOfDate: targetDate,
         reason: 'no_trade' as const,
-        source:
-          batch.market === 'TWSE'
-            ? twseExceptionSource
-            : 'tpex.quote_exceptions',
+        source: `${batch.market.toLowerCase()}.quote_exceptions${csvMarkets.has(batch.market) ? '_csv' : ''}`,
       })),
   );
   for (const item of exceptions) {

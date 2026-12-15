@@ -73,14 +73,22 @@ async function fetchApprovedText(
     source.format === 'csv' &&
     url.href ===
       'https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?response=data';
+  const latestTpex =
+    source.id === 'tpex.daily_price_csv' &&
+    source.provider === 'tpex' &&
+    source.format === 'csv' &&
+    url.href ===
+      'https://www.tpex.org.tw/web/stock/aftertrading/DAILY_CLOSE_quotes/stk_quote_result.php?l=zh-tw&o=data';
+  const latestTwse =
+    source.provider === 'twse' &&
+    source.format === 'csv' &&
+    url.href ===
+      'https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data';
   const allowedUrl = quoteDate
     ? source.category === 'historical_price' && (datedTwse || datedTpex)
     : source.category !== 'historical_price' &&
       (accept === 'text/csv'
-        ? source.provider === 'twse' &&
-          source.format === 'csv' &&
-          url.href ===
-            'https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data'
+        ? latestTwse || latestTpex
         : !source.format && allowed[source.provider]?.includes(url.hostname));
   if (
     url.protocol !== 'https:' ||
@@ -121,7 +129,7 @@ async function fetchApprovedText(
       if (
         accept === 'text/csv' &&
         mime !== accept &&
-        !(datedTpex && mime === 'application/csv')
+        !((datedTpex || latestTpex) && mime === 'application/csv')
       )
         throw new Error('Source returned non-CSV content');
       if (accept === 'application/json' && !mediaType?.includes('json'))
