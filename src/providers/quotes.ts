@@ -103,33 +103,68 @@ const twseCsvKeys = [
 ];
 
 export function parseTwseQuoteCsv(text: string) {
+  return parseQuoteCsv(text, 'TWSE', twseCsvHeader, twseCsvKeys);
+}
+
+export function parseTpexQuoteCsv(text: string) {
+  return parseQuoteCsv(
+    text,
+    'TPEX',
+    '資料日期,代號,名稱,收盤,漲跌,開盤,最高,最低,均價,成交股數,成交金額,成交筆數,最後買價,最後賣價,發行股數,次日參考價,次日漲停價,次日跌停價',
+    [
+      'Date',
+      'SecuritiesCompanyCode',
+      'CompanyName',
+      'Close',
+      'Change',
+      'Open',
+      'High',
+      'Low',
+      'Average',
+      'TradingShares',
+      'TransactionAmount',
+      'TransactionNumber',
+      'Bid',
+      'Ask',
+      'Shares',
+      'Reference',
+      'LimitUp',
+      'LimitDown',
+    ],
+  );
+}
+
+function parseQuoteCsv(
+  text: string,
+  market: Market,
+  expectedHeader: string,
+  keys: string[],
+) {
   const [header, ...lines] = text.trimEnd().split(/\r?\n/);
-  if (header !== twseCsvHeader || lines.length === 0)
-    throw new Error('Invalid TWSE quote CSV header or missing data');
+  if (header !== expectedHeader || lines.length === 0)
+    throw new Error(`Invalid ${market} quote CSV header or missing data`);
   const codes = new Set<string>();
   let observedDate: string | undefined;
   return lines.map((line) => {
     const fields = [...line.matchAll(/"((?:[^"]|"")*)"(?:,|$)/gy)];
     const last = fields.at(-1);
     if (
-      fields.length !== twseCsvKeys.length ||
+      fields.length !== keys.length ||
       !last ||
       last.index + last[0].length !== line.length ||
       line.endsWith(',')
     )
-      throw new Error('Invalid TWSE quote CSV row');
+      throw new Error(`Invalid ${market} quote CSV row`);
     const values = fields.map((field) => field[1].replaceAll('""', '"'));
     const date = parseDate(values[0]);
     const code = values[1].trim();
     symbolSchema.parse(code);
     if (observedDate && observedDate !== date)
-      throw new Error('Mixed dates in TWSE quotes');
-    if (codes.has(code)) throw new Error(`Duplicate TWSE quote ${code}`);
+      throw new Error(`Mixed dates in ${market} quotes`);
+    if (codes.has(code)) throw new Error(`Duplicate ${market} quote ${code}`);
     observedDate = date;
     codes.add(code);
-    return Object.fromEntries(
-      twseCsvKeys.map((key, index) => [key, values[index]]),
-    );
+    return Object.fromEntries(keys.map((key, index) => [key, values[index]]));
   });
 }
 

@@ -1,6 +1,6 @@
 {
   "schema": "repotrail/workflow-v1",
-  "snapshotId": "442abd6086af953efa97fd4607f0894e9f5377ea3e75e58c0c21ba30287e6a8e",
+  "snapshotId": "82e43766c1c96b4502a9a3fe13c11ba14fe2db00f8654cb02bab685bdf3f014d",
   "partial": false,
   "totals": {
     "modules": 5,
@@ -34,7 +34,7 @@
       "from": "tests",
       "to": "src",
       "kind": "calls",
-      "count": 143,
+      "count": 160,
       "evidence": {
         "path": "tests/approval.test.ts",
         "line": 9
@@ -44,7 +44,7 @@
       "from": "tests",
       "to": "src",
       "kind": "imports",
-      "count": 86,
+      "count": 89,
       "evidence": {
         "path": "tests/approval.test.ts",
         "line": 2
@@ -54,37 +54,37 @@
       "from": "src/providers",
       "to": "src",
       "kind": "calls",
-      "count": 67,
+      "count": 70,
       "evidence": {
         "path": "src/providers/chips.ts",
         "line": 30
       }
     },
     {
+      "from": "src",
+      "to": "src/providers",
+      "kind": "imports",
+      "count": 51,
+      "evidence": {
+        "path": "src/listings.ts",
+        "line": 3
+      }
+    },
+    {
       "from": "src/providers",
       "to": "src",
       "kind": "imports",
-      "count": 48,
+      "count": 51,
       "evidence": {
         "path": "src/providers/chips.ts",
         "line": 2
       }
     },
     {
-      "from": "src",
-      "to": "src/providers",
-      "kind": "imports",
-      "count": 45,
-      "evidence": {
-        "path": "src/assemble.ts",
-        "line": 12
-      }
-    },
-    {
       "from": "tests",
       "to": "src/providers",
       "kind": "calls",
-      "count": 28,
+      "count": 34,
       "evidence": {
         "path": "tests/low-frequency.test.ts",
         "line": 28
@@ -94,7 +94,7 @@
       "from": "tests",
       "to": "src/providers",
       "kind": "imports",
-      "count": 20,
+      "count": 25,
       "evidence": {
         "path": "tests/low-frequency.test.ts",
         "line": 2
@@ -104,10 +104,10 @@
       "from": "src",
       "to": "src/providers",
       "kind": "calls",
-      "count": 19,
+      "count": 24,
       "evidence": {
-        "path": "src/assemble.ts",
-        "line": 54
+        "path": "src/collect.ts",
+        "line": 107
       }
     }
   ],

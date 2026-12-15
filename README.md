@@ -11,15 +11,16 @@ bun run typecheck
 bun run test
 bun run fixture
 bun run schema
-bun run build --target-date 2026-10-30
+bun run build
 bun run verify
 ```
 
-`fixture` 只產生標記為測試的快照，禁止發布。`build` 實際抓官方資料但不 push；只接受來源現有日期，不假設 API 可回補任意歷史日。`publish` 供 Actions 執行，讀取原 `data` SHA、驗證快照，最後以無 parent commit 與 `--force-with-lease` 原子替換。
+`fixture` 只產生標記為測試的快照，禁止發布。`build` 實際抓官方資料但不 push。可用 `bun run build --target-date YYYY-MM-DD` 試補保留期內的交易日。`publish` 供 Actions 執行，讀取原 `data` SHA、驗證快照，最後以無 parent commit 與 `--force-with-lease` 原子替換。
 
 ## 自動更新
 
-- 週一至週五台北 19:10、22:10 更新。隔天 00:35、04:35、07:35 自動檢查上一場收盤是否已發布。若仍缺該日快照，補抓兩市場的同日行情。休市日略過。
+- 週一至週五台北 19:10、22:10 更新。隔天 00:35、04:35、07:35 再檢查。排程可能延遲，每次更新及補跑都會按雙市場日曆檢查保留期內從首筆到最新收盤之間的交易日，略過休市日。
+- 任一市場歷史日線涵蓋率低於 99% 時，按日期取回兩市場行情。只補缺列，保留既有日線、法人資料和較新的收盤。補檔不推算缺漏的籌碼或估值。若日期、欄位或涵蓋率不符，該日整批不寫入。一般更新仍可發布驗證通過的最新行情，並在 Actions 摘要列出待補日期。補跑或手動補舊日時仍有缺口會報錯，保留原快照。
 - 每週日台北 10:10 驗證正式快照的 hashes、Schema、自然鍵、檔案索引與來源期間。
 - 合併資料程式／設定至 main 也會觸發更新。可在 Actions 手動指定 `targetDate`；`forceRefresh` 控制相同內容是否重發。
 - 排程按預計收盤日更新。手動指定日期時，兩市場行情必須與指定日期相符。手動未指定日期或合併程式時，採兩市場一致的最近行情，限台北當天或前一個已核實交易日。

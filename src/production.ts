@@ -40,6 +40,8 @@ import {
   financialRowsSchema,
 } from './providers/financials.js';
 import { mergeSnapshots } from './merge.js';
+import { fillSession, missingSessions } from './history.js';
+import { dailyCutoff } from './retention.js';
 import {
   institutionalRowsSchema,
   marginRowsSchema,
@@ -73,6 +75,8 @@ export async function collectProduction(args: {
   calendar: z.infer<typeof verifiedCalendarsSchema>;
   previous: SnapshotInput | null;
   targetDate?: string;
+  recovery?: boolean;
+  onHistoryError?: (date: string) => void;
   now?: Date;
   fetchOptions?: FetchOptions;
 }): Promise<SnapshotInput | null> {
@@ -106,6 +110,73 @@ export async function collectProduction(args: {
     return null;
   if (args.targetDate && args.targetDate > today)
     throw new Error('Cannot request a future trading day');
+
+  async function repairHistory(input: SnapshotInput, repairOnly: boolean) {
+    const gaps = missingSessions(input, calendars);
+    if (repairOnly && args.targetDate && !args.recovery) {
+      if (args.targetDate < dailyCutoff(input.asOfDate))
+        throw new Error('Requested date is outside daily retention');
+      if (
+        !input.stocks.some((s) =>
+          s.daily.some((day) => day.date === args.targetDate),
+        ) &&
+        !gaps.includes(args.targetDate)
+      )
+        gaps.push(args.targetDate);
+    }
+    const sources = new Map(input.sources.map((s) => [s.id, s]));
+    let stocks = input.stocks;
+    for (const date of gaps) {
+      try {
+        const result = await fillSession(
+          stocks,
+          date,
+          registry,
+          args.fetchOptions,
+        );
+        for (const source of result.sources)
+          sources.set(source.id, sourceMetadata(source));
+        stocks = result.stocks;
+        console.log(
+          JSON.stringify({
+            stage: 'history',
+            status: 'repaired',
+            date,
+            counts: result.counts,
+          }),
+        );
+      } catch (error) {
+        console.warn(
+          JSON.stringify({
+            stage: 'history',
+            status: 'missing',
+            date,
+            reason:
+              error instanceof Error ? error.message : 'Source unavailable',
+          }),
+        );
+        // Do not block a verified new close on an unavailable archive. A
+        // recovery run must fail visibly if the gap still cannot be filled.
+        if (repairOnly || args.recovery) throw error;
+        args.onHistoryError?.(date);
+      }
+    }
+    return stocks === input.stocks
+      ? input
+      : {
+          ...input,
+          snapshotId: now.toISOString(),
+          stocks,
+          sources: [...sources.values()],
+        };
+  }
+  if (
+    args.previous &&
+    args.targetDate &&
+    (args.targetDate < args.previous.asOfDate ||
+      (args.recovery && args.targetDate === args.previous.asOfDate))
+  )
+    return repairHistory(args.previous, true);
   // Four concurrent requests at most. Quotes are filtered using an independent company master.
   const [twseMaster, tpexMaster, twseRaw, tpexRaw] = await Promise.all([
     get('twse.securities', companyListSchema),
@@ -166,7 +237,9 @@ export async function collectProduction(args: {
       if (
         fallbackSource &&
         batches[0].asOfDate === earlier &&
-        (!args.targetDate || args.targetDate === later)
+        (!args.targetDate ||
+          args.targetDate === later ||
+          (args.recovery && args.targetDate < later))
       ) {
         const csv = await fetchApprovedCsv(fallbackSource, args.fetchOptions);
         const listed = normalizeQuotes(
@@ -197,7 +270,12 @@ export async function collectProduction(args: {
     }
   }
   const quoteDate = assertSameTradingDay(batches);
-  const targetDate = args.targetDate ?? quoteDate;
+  // A delayed automatic recovery can encounter a newer verified close.
+  // Assemble that close and check all intervening sessions before returning.
+  const targetDate =
+    args.recovery && args.targetDate && quoteDate > args.targetDate
+      ? quoteDate
+      : (args.targetDate ?? quoteDate);
   if (targetDate > today)
     throw new Error('Official quotes have a future trading date');
   if (!isJointTradingDay(calendars, targetDate))
@@ -505,5 +583,5 @@ export async function collectProduction(args: {
     ],
     freshDatasets: freshDatasets.sort(),
   });
-  return mergeSnapshots(compatiblePrevious, input);
+  return repairHistory(mergeSnapshots(compatiblePrevious, input), false);
 }

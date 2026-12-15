@@ -16,6 +16,7 @@ import {
 import { createSnapshot } from '../src/snapshot.js';
 import { assertPublicationReady } from '../src/approval.js';
 import { loadSnapshot } from '../src/load-snapshot.js';
+import { mergeSnapshots } from '../src/merge.js';
 
 const registry = z
   .object({ sources: z.array(sourceSchema) })
@@ -109,6 +110,222 @@ async function collectDay(
   assertPublicationReady(files, registry);
   return loadSnapshot(files);
 }
+describe('repairing missing trading days', () => {
+  const date = '2026-12-14';
+  const today = '2026-12-15';
+  const recoveryNow = new Date('2026-12-15T13:00:00Z');
+  function recoveryRequests(adjustCsv = (csv: string) => csv) {
+    const live = requests((url, body) =>
+      isQuoteUrl(url) ? withDate(body, today) : body,
+    );
+    return {
+      ...live,
+      fetchImpl: async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith('/dailyQuotes')) {
+          expect(url.searchParams.get('date')).toBe('2026/12/14');
+          return new Response(
+            adjustCsv(
+              readFileSync(
+                'tests/fixtures/official/tpex-quotes-history.csv',
+                'utf8',
+              ),
+            ),
+            { headers: { 'content-type': 'application/csv;charset=utf-8' } },
+          );
+        }
+        if (url.pathname.endsWith('/MI_INDEX')) {
+          expect(url.searchParams.get('date')).toBe('20261214');
+          return Response.json(
+            fixture('tests/fixtures/official/twse-quotes-history.json'),
+          );
+        }
+        return live.fetchImpl(input);
+      },
+    };
+  }
+  async function withHole() {
+    return mergeSnapshots(
+      await collectDay('2026-12-11', null),
+      await collectDay(today, null),
+    );
+  }
+  it('repairs a late target after a newer close without rewriting existing quotes', async () => {
+    const previous = await withHole();
+    const args = {
+      calendar,
+      registry,
+      now: recoveryNow,
+      previous,
+      targetDate: date,
+      fetchOptions: recoveryRequests(),
+    };
+    const result = await collectProduction(args);
+    if (!result) throw new Error('Expected repair');
+    expect(result.asOfDate).toBe(today);
+    expect(result.snapshotId).not.toBe(previous.snapshotId);
+    expect(
+      result.stocks.map((s) => ({
+        ...s,
+        daily: s.daily.filter((day) => day.date !== date),
+      })),
+    ).toEqual(previous.stocks);
+    expect(
+      result.stocks.every(
+        (s) =>
+          s.daily.map((d) => d.date).join(',') ===
+          '2026-12-11,2026-12-14,2026-12-15',
+      ),
+    ).toBe(true);
+    expect(
+      result.stocks.find((s) => s.security.symbol === '1240')?.daily[1].close,
+    ).toBe(52.1);
+    expect(
+      result.stocks.find((s) => s.security.symbol === '1102')?.daily[1].change,
+    ).toBe(0.35);
+    assertPublicationReady(createSnapshot(result), registry);
+    expect(
+      await collectProduction({
+        ...args,
+        previous: result,
+        fetchOptions: requests(),
+      }),
+    ).toEqual(result);
+  });
+  it('finds missing sessions on the next daily refresh, excluding the weekend', async () => {
+    const previous = await collectDay('2026-12-11', null);
+    const result = await collectProduction({
+      calendar,
+      registry,
+      previous,
+      now: recoveryNow,
+      fetchOptions: recoveryRequests(),
+    });
+    expect(
+      result?.stocks.every(
+        (s) =>
+          s.daily.map((d) => d.date).join(',') ===
+          '2026-12-11,2026-12-14,2026-12-15',
+      ),
+    ).toBe(true);
+  });
+  it.each([date, today])(
+    'recovers a partially stored session during the scheduled retry for %s',
+    async (targetDate) => {
+      const previous = await withHole();
+      const first = previous.stocks[0];
+      const old = {
+        ...first.daily[0],
+        date,
+        institutionalNetShares: {
+          foreign: 111,
+          investmentTrust: null,
+          dealer: null,
+        },
+      };
+      first.daily.splice(1, 0, old);
+      const result = await collectProduction({
+        calendar,
+        registry,
+        previous,
+        targetDate,
+        now: recoveryNow,
+        recovery: true,
+        fetchOptions: recoveryRequests(),
+      });
+      expect(result?.stocks[0].daily[1]).toEqual(old);
+      expect(result?.stocks.every((s) => s.daily.length === 3)).toBe(true);
+    },
+  );
+  it('recovers both sessions when the overnight attempt runs after the next close', async () => {
+    const previous = await collectDay('2026-12-11', null);
+    const result = await collectProduction({
+      calendar,
+      registry,
+      previous,
+      now: recoveryNow,
+      targetDate: date,
+      recovery: true,
+      fetchOptions: recoveryRequests(),
+    });
+    expect(result?.asOfDate).toBe(today);
+    expect(
+      result?.stocks.every(
+        (s) => s.daily[1].date === date && s.daily[2].date === today,
+      ),
+    ).toBe(true);
+  });
+  it('reports archive failures during a new close and surfaces unresolved gaps on retry', async () => {
+    const previous = await collectDay('2026-12-11', null);
+    const warnings: string[] = [];
+    const args = {
+      calendar,
+      registry,
+      previous,
+      now: recoveryNow,
+      onHistoryError: (day: string) => warnings.push(day),
+      fetchOptions: recoveryRequests(() => 'bad header'),
+    };
+    const next = await collectProduction(args);
+    expect(next?.asOfDate).toBe(today);
+    expect(warnings).toEqual([date]);
+    expect(next?.stocks.every((s) => s.daily.length === 2)).toBe(true);
+    await expect(
+      collectProduction({
+        ...args,
+        previous: next,
+        recovery: true,
+        targetDate: today,
+      }),
+    ).rejects.toThrow(/CSV header/);
+  });
+  it('does not attach data to a new issuer or a future listing', async () => {
+    const previous = await withHole();
+    const [a, b] = ['TWSE', 'TPEX'].map((m) =>
+      previous.stocks.find((s) => s.security.market === m),
+    );
+    if (!a?.listing || !b?.listing) throw new Error('Expected listings');
+    a.listing.issuerChangedAt = today;
+    b.listing.listedAt = today;
+    const result = await collectProduction({
+      calendar,
+      registry,
+      previous,
+      now: recoveryNow,
+      targetDate: date,
+      fetchOptions: recoveryRequests(),
+    });
+    expect(
+      result?.stocks.filter((s) => s.daily.some((d) => d.date === date)).length,
+    ).toBe(2);
+    for (const excluded of [a, b])
+      expect(
+        result?.stocks.find(
+          (s) => s.security.securityId === excluded.security.securityId,
+        )?.daily,
+      ).toEqual(excluded.daily);
+  });
+  it('rejects a stale or incomplete history response without partial edits', async () => {
+    const previous = await withHole();
+    const original = structuredClone(previous);
+    for (const change of [
+      (csv: string) => csv.replaceAll('1151214', '1151211'),
+      (csv: string) => csv.trim().split('\n').slice(0, 2).join('\n'),
+    ]) {
+      await expect(
+        collectProduction({
+          calendar,
+          registry,
+          previous,
+          now: recoveryNow,
+          targetDate: date,
+          fetchOptions: recoveryRequests(change),
+        }),
+      ).rejects.toThrow(/date|coverage/);
+      expect(previous).toEqual(original);
+    }
+  });
+});
 describe('official ingestion with fixed response fixtures', () => {
   it('keeps absent dividend decision dates unknown instead of blocking every other company', () => {
     const rows = dividendRowsSchema.parse(

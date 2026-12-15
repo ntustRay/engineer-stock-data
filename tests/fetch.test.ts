@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'bun:test';
 import { z } from 'zod/v4';
-import { fetchApprovedCsv, fetchApprovedJson } from '../src/fetch.js';
+import {
+  fetchApprovedCsv,
+  fetchApprovedJson,
+  fetchDatedQuotes,
+} from '../src/fetch.js';
 import type { Source } from '../src/contracts.js';
 const source: Source = {
   id: 'twse.test',
@@ -59,6 +63,29 @@ describe('approved source fetching', () => {
     await expect(
       fetchApprovedCsv(csv, { fetchImpl: async () => new Response('<html>') }),
     ).rejects.toThrow(/non-CSV/);
+  });
+  it('permits dates only on the registered history routes', async () => {
+    const history = {
+      ...source,
+      id: 'twse.daily_price_history',
+      category: 'historical_price',
+      url: 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?type=ALLBUT0999&response=json',
+    };
+    const date = '2026-12-14';
+    await expect(
+      fetchDatedQuotes(
+        { ...history, url: `${history.url}&date=20260101` },
+        date,
+      ),
+    ).rejects.toThrow(/allowlist/);
+    await expect(
+      fetchDatedQuotes({ ...history, redistribution_approved: false }, date),
+    ).rejects.toThrow(/not approved/);
+    await expect(fetchDatedQuotes(source, date)).rejects.toThrow(/allowlist/);
+    expect(() => fetchDatedQuotes(history, '2026-12-99')).toThrow();
+    await expect(fetchApprovedJson(history, z.unknown())).rejects.toThrow(
+      /allowlist/,
+    );
   });
   it('retries transient failures and validates response', async () => {
     let calls = 0;
